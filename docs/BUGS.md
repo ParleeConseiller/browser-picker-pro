@@ -6,7 +6,7 @@
   Company: Parlee Conseiller, Inc.
   Date: 2026-11-25
   Last edit date: 2026-11-30
-  Version: 1.2.0
+  Version: 1.3.0
 -->
 # Bugs & gotchas — Browser Picker Pro
 
@@ -15,6 +15,8 @@ Entries from v1.0.1/v1.1 were back-filled from `CHANGELOG.md` / `CLAUDE.md`.
 
 ## 2026-11-30 (v2.2)
 
+- [External] **"Links stopped opening the picker" after another browser was installed** — Symptom: clicking a link opened nothing, or Windows' own "Pick an app" dialog; the resident app never received the URL. `UserChoiceLatest` still named `BrowserPickerProHTML`. Root cause: Windows 11 behavior — when a new app registers for http/https (here Vivaldi at 01:51 and Opera GX at 10:19 the same day), the next link click shows a one-time "Pick an app" prompt instead of launching the default. Rebuilding/replacing `BrowserPickerProLauncher.exe` does NOT trigger it (tested: new launcher hash, click went straight to the picker). Workaround: pick Browser Picker Pro + Always once in that dialog. File: n/a (Windows).
+- [External] **Testing the pipe from an elevated shell fails with "Ignored malformed IPC message"** — Symptom: launcher started from the admin shell is "unreachable" and the resident logs malformed / pipe-broken lines. Root cause: `PipeOptions.CurrentUserOnly` on the client compares the pipe owner with the caller token's owner, which is BUILTIN\Administrators when elevated, so the client hangs up before writing. Real (Medium) clicks are unaffected. Workaround: test with `explorer.exe "https://..."`. File: `src/BrowserPickerPro.Core/Ipc/IpcProtocol.cs`.
 - [Internal] **Per-user browsers (Vivaldi, Opera GX on F:) never detected** — Symptom: browsers installed to a custom folder were missing from the picker and Settings, and there was no way to add them by hand. Root cause: detection only probed default install folders and `HKLM\SOFTWARE\Clients\StartMenuInternet`; per-user installs register only under `HKCU\SOFTWARE\Clients\StartMenuInternet`. The Browsers page also had no Add button. Fix: `ReadRegisteredClients` reads HKCU + HKLM (both views) and matches entries by `BrowserTypeInference`; "Add browser…" and Remove added to Settings → Browsers. File: `src/BrowserPickerPro.BrowserDetection/Services/BrowserDetectionService.cs`, `src/BrowserPickerPro.UI/ViewModels/BrowsersViewModel.cs`.
 - [Internal] **Name-substring matching would confuse Opera and Opera GX** — Symptom (latent): the "Opera" definition matched any registration whose name contained "Opera", including "Opera GX Stable"; both ship `opera.exe`. Root cause: `name.Contains(definition.Name)`. Fix: match on the inferred type; keywords are checked as whole words against the registered name and individual folder names (never the whole path — "Cooperative" contains "opera"). File: `src/BrowserPickerPro.BrowserDetection/Services/BrowserTypeInference.cs`.
 - [Internal] **Vendor-registry fallback returned a folder as the exe** — Symptom (latent): `TryRegistryPath` returned `InstallLocation`, a directory, as the executable path. Fix: combine with the exe name and check `File.Exists`. File: `src/BrowserPickerPro.BrowserDetection/Services/BrowserDetectionService.cs`.
