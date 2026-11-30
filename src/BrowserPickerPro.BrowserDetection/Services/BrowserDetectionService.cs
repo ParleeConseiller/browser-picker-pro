@@ -1,4 +1,13 @@
 // Browser Picker Pro — Created by Parlee Conseiller, Inc.
+// File: BrowserDetectionService.cs
+// Description: Finds installed browsers: known install folders first, then the browsers
+//              registered with Windows under StartMenuInternet in BOTH HKCU (per-user
+//              installs, e.g. Vivaldi / Opera GX installed to a custom folder) and HKLM.
+// Author: Jose-Jorge HERNANDEZ
+// Company: Parlee Conseiller, Inc.
+// Date: 2026-06-12
+// Last edit date: 2026-11-30
+// Version: 2.0.0
 using BrowserPickerPro.Core.Enums;
 using BrowserPickerPro.Core.Interfaces;
 using BrowserPickerPro.Core.Models;
@@ -13,6 +22,8 @@ public class BrowserDetectionService : IBrowserDetectionService
 {
     private readonly ILogger<BrowserDetectionService> _logger;
 
+    // Default install locations, relative to Program Files / LocalAppData. Browsers installed
+    // anywhere else are still found through their Windows registration (ReadRegisteredClients).
     private static readonly IReadOnlyList<BrowserDefinition> KnownBrowsers = new List<BrowserDefinition>
     {
         new("Google Chrome",   BrowserType.Chrome,   @"Google\Chrome\Application\chrome.exe",    @"SOFTWARE\Google\Chrome\BLBeacon"),
@@ -30,6 +41,13 @@ public class BrowserDetectionService : IBrowserDetectionService
         new("Chromium",        BrowserType.Chromium, @"Chromium\Application\chrome.exe",         null),
     };
 
+    // Where Windows keeps the "browsers you can pick as default" list, in both registry views.
+    private static readonly string[] StartMenuInternetPaths =
+    {
+        @"SOFTWARE\Clients\StartMenuInternet",
+        @"SOFTWARE\WOW6432Node\Clients\StartMenuInternet",
+    };
+
     public BrowserDetectionService(ILogger<BrowserDetectionService> logger)
     {
         _logger = logger;
@@ -44,10 +62,12 @@ public class BrowserDetectionService : IBrowserDetectionService
     {
         var browsers = new List<Browser>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // Read the Windows browser registrations once per detection (HKCU + HKLM).
+        var clients = ReadRegisteredClients();
 
         foreach (var definition in KnownBrowsers)
         {
-            var exePath = FindExecutable(definition);
+            var exePath = FindExecutable(definition, clients);
             if (exePath == null || seen.Contains(exePath)) continue;
 
             seen.Add(exePath);
@@ -67,11 +87,11 @@ public class BrowserDetectionService : IBrowserDetectionService
             _logger.LogInformation("Detected browser: {Name} v{Version} at {Path}", browser.Name, browser.Version, browser.ExecutablePath);
         }
 
-        DetectFromRegisteredHandlers(browsers, seen);
+        DetectFromRegisteredHandlers(browsers, seen, clients);
         return browsers;
     }
 
-    private string? FindExecutable(BrowserDefinition def)
+    private string? FindExecutable(BrowserDefinition def, IReadOnlyList<RegisteredClient> clients)
     {
         var programDirs = new[]
         {
@@ -89,23 +109,30 @@ public class BrowserDetectionService : IBrowserDetectionService
 
         if (def.RegistryPath != null)
         {
-            var path = TryRegistryPath(def.RegistryPath);
+            var path = TryRegistryPath(def.RegistryPath, Path.GetFileName(def.RelativePath));
             if (path != null) return path;
         }
 
-        return TryOpenWithRegistry(def.Name);
+        // Registered with Windows (any folder, any drive). Matching on the inferred type —
+        // not "name contains" — keeps the "Opera" entry from grabbing "Opera GX Stable".
+        return clients.FirstOrDefault(c => BrowserTypeInference.Infer(c.Name, c.ExePath) == def.Type)?.ExePath;
     }
 
-    private string? TryRegistryPath(string regPath)
+    // Some vendors write their install folder under HKLM\SOFTWARE\<Vendor>. That value is a
+    // FOLDER (before v2.2 it was returned as if it were the .exe), so it is only usable once
+    // combined with the executable's file name.
+    private static string? TryRegistryPath(string regPath, string exeName)
     {
         try
         {
             using var key = Registry.LocalMachine.OpenSubKey(regPath);
-            var version = key?.GetValue("version")?.ToString();
-            if (version == null) return null;
+            if (key?.GetValue("version") == null) return null;
 
-            var installPath = key?.GetValue("InstallLocation")?.ToString();
-            return installPath;
+            var installPath = key.GetValue("InstallLocation")?.ToString();
+            if (string.IsNullOrWhiteSpace(installPath)) return null;
+            if (File.Exists(installPath)) return installPath;
+            var candidate = Path.Combine(installPath, exeName);
+            return File.Exists(candidate) ? candidate : null;
         }
         catch
         {
@@ -113,92 +140,76 @@ public class BrowserDetectionService : IBrowserDetectionService
         }
     }
 
-    private string? TryOpenWithRegistry(string browserName)
+    /// <summary>
+    /// Every browser registered with Windows under <c>Clients\StartMenuInternet</c>: HKCU first
+    /// (per-user installs, like Vivaldi or Opera GX in a custom folder, only register there),
+    /// then HKLM, both registry views. Entries whose executable no longer exists are skipped.
+    /// </summary>
+    private List<RegisteredClient> ReadRegisteredClients()
     {
-        try
-        {
-            var basePaths = new[]
-            {
-                @"SOFTWARE\Clients\StartMenuInternet",
-                @"SOFTWARE\WOW6432Node\Clients\StartMenuInternet"
-            };
+        var clients = new List<RegisteredClient>();
+        var hives = new[] { Registry.CurrentUser, Registry.LocalMachine };
 
-            foreach (var basePath in basePaths)
+        foreach (var hive in hives)
+        foreach (var basePath in StartMenuInternetPaths)
+        {
+            try
             {
-                using var key = Registry.LocalMachine.OpenSubKey(basePath);
+                using var key = hive.OpenSubKey(basePath);
                 if (key == null) continue;
 
                 foreach (var subKeyName in key.GetSubKeyNames())
                 {
                     using var subKey = key.OpenSubKey(subKeyName);
-                    var name = subKey?.GetValue(null)?.ToString() ?? string.Empty;
-                    if (!name.Contains(browserName, StringComparison.OrdinalIgnoreCase)) continue;
-
                     using var commandKey = subKey?.OpenSubKey(@"shell\open\command");
-                    var command = commandKey?.GetValue(null)?.ToString();
-                    if (command == null) continue;
+                    var exePath = ExtractExecutable(commandKey?.GetValue(null)?.ToString());
+                    if (exePath == null || !File.Exists(exePath)) continue;
 
-                    var match = Regex.Match(command, "\"([^\"]+)\"");
-                    if (match.Success && File.Exists(match.Groups[1].Value))
-                        return match.Groups[1].Value;
+                    var name = subKey?.GetValue(null)?.ToString();
+                    if (string.IsNullOrWhiteSpace(name)) name = Path.GetFileNameWithoutExtension(exePath);
+                    clients.Add(new RegisteredClient(name, exePath));
                 }
             }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Could not read {Hive}\\{Path}", hive.Name, basePath);
+            }
         }
-        catch (Exception ex)
-        {
-            _logger.LogDebug(ex, "Registry lookup failed for {Browser}", browserName);
-        }
-        return null;
+        return clients;
     }
 
-    private void DetectFromRegisteredHandlers(List<Browser> browsers, HashSet<string> seen)
+    // The open command is either "C:\path\browser.exe" [args] or an unquoted path.
+    private static string? ExtractExecutable(string? command)
     {
-        try
+        if (string.IsNullOrWhiteSpace(command)) return null;
+        var quoted = Regex.Match(command, "\"([^\"]+)\"");
+        if (quoted.Success) return quoted.Groups[1].Value;
+        var exeEnd = command.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
+        return exeEnd > 0 ? command[..(exeEnd + 4)].Trim() : null;
+    }
+
+    // Registered browsers that none of the known definitions claimed (e.g. a fork we don't
+    // list yet) are still offered, with the type inferred so profiles work when possible.
+    private void DetectFromRegisteredHandlers(List<Browser> browsers, HashSet<string> seen, IReadOnlyList<RegisteredClient> clients)
+    {
+        foreach (var client in clients)
         {
-            var bases = new[]
+            // The same browser is often registered in several hives/views: keep the first.
+            if (!seen.Add(client.ExePath)) continue;
+
+            var browser = new Browser
             {
-                @"SOFTWARE\Clients\StartMenuInternet",
-                @"SOFTWARE\WOW6432Node\Clients\StartMenuInternet"
+                Name = client.Name,
+                DisplayName = client.Name,
+                ExecutablePath = client.ExePath,
+                Version = GetFileVersion(client.ExePath) ?? string.Empty,
+                BrowserType = BrowserTypeInference.Infer(client.Name, client.ExePath),
+                IsEnabled = true,
+                OrderIndex = browsers.Count,
             };
-
-            foreach (var basePath in bases)
-            {
-                using var key = Registry.LocalMachine.OpenSubKey(basePath);
-                if (key == null) continue;
-
-                foreach (var subKeyName in key.GetSubKeyNames())
-                {
-                    using var subKey = key.OpenSubKey(subKeyName);
-                    using var commandKey = subKey?.OpenSubKey(@"shell\open\command");
-                    var command = commandKey?.GetValue(null)?.ToString();
-                    if (command == null) continue;
-
-                    var match = Regex.Match(command, "\"([^\"]+)\"");
-                    if (!match.Success) continue;
-
-                    var exePath = match.Groups[1].Value;
-                    if (!File.Exists(exePath) || seen.Contains(exePath)) continue;
-
-                    seen.Add(exePath);
-                    var name = subKey?.GetValue(null)?.ToString() ?? Path.GetFileNameWithoutExtension(exePath);
-                    var browser = new Browser
-                    {
-                        Name = name,
-                        DisplayName = name,
-                        ExecutablePath = exePath,
-                        Version = GetFileVersion(exePath) ?? string.Empty,
-                        BrowserType = BrowserType.Unknown,
-                        IsEnabled = true,
-                        OrderIndex = browsers.Count,
-                    };
-                    browsers.Add(browser);
-                    _logger.LogInformation("Detected browser from registry: {Name}", name);
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Error detecting browsers from registry handlers");
+            browser.Profiles = DetectProfilesSync(browser);
+            browsers.Add(browser);
+            _logger.LogInformation("Detected browser from registry: {Name} at {Path}", client.Name, client.ExePath);
         }
     }
 
@@ -316,4 +327,7 @@ public class BrowserDetectionService : IBrowserDetectionService
         => Task.FromResult<IReadOnlyList<BrowserProfile>>(DetectProfilesSync(browser));
 
     private record BrowserDefinition(string Name, BrowserType Type, string RelativePath, string? RegistryPath);
+
+    // One StartMenuInternet registration: its display name and the executable it opens.
+    private sealed record RegisteredClient(string Name, string ExePath);
 }

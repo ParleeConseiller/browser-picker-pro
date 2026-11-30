@@ -1,4 +1,11 @@
 // Browser Picker Pro — Created by Parlee Conseiller, Inc.
+// File: SettingsService.cs
+// Description: Loads and saves settings.json and browsers.json in the app's data folder.
+// Author: Jose-Jorge HERNANDEZ
+// Company: Parlee Conseiller, Inc.
+// Date: 2026-06-12
+// Last edit date: 2026-11-30
+// Version: 1.1.0
 using BrowserPickerPro.Core.Interfaces;
 using BrowserPickerPro.Core.Models;
 using Microsoft.Extensions.Logging;
@@ -22,10 +29,21 @@ public class SettingsService : ISettingsService
     private string SettingsFilePath => Path.Combine(AppDataPath, "settings.json");
     private string BrowsersFilePath => Path.Combine(AppDataPath, "browsers.json");
 
+    // The app's real data folder: %APPDATA%\BrowserPickerPro.
     public SettingsService(ILogger<SettingsService> logger)
+        : this(logger, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "BrowserPickerPro"))
+    {
+    }
+
+    /// <summary>
+    /// Uses <paramref name="appDataPath"/> instead of the real data folder. Tests must use this:
+    /// before v2.2 they wrote straight into the user's own browsers.json / settings.json.
+    /// (DI can't resolve a string, so it keeps picking the constructor above.)
+    /// </summary>
+    public SettingsService(ILogger<SettingsService> logger, string appDataPath)
     {
         _logger = logger;
-        AppDataPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "BrowserPickerPro");
+        AppDataPath = appDataPath;
         Directory.CreateDirectory(AppDataPath);
     }
 

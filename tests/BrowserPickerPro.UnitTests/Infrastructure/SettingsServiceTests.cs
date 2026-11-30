@@ -1,11 +1,19 @@
 // Browser Picker Pro — Created by Parlee Conseiller, Inc.
+// File: SettingsServiceTests.cs
+// Description: Settings / browser-list persistence. Every test runs in its own temp folder —
+//              never the real %APPDATA%\BrowserPickerPro (earlier versions overwrote the
+//              user's real browsers.json with two fake browsers on every test run).
+// Author: Jose-Jorge HERNANDEZ
+// Company: Parlee Conseiller, Inc.
+// Date: 2026-06-12
+// Last edit date: 2026-11-30
+// Version: 2.0.0
 using BrowserPickerPro.Core.Enums;
 using BrowserPickerPro.Core.Models;
 using BrowserPickerPro.Infrastructure.Services;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using System.IO;
-using System.Text.Json;
 using Xunit;
 
 namespace BrowserPickerPro.UnitTests.Infrastructure;
@@ -13,16 +21,17 @@ namespace BrowserPickerPro.UnitTests.Infrastructure;
 public class SettingsServiceTests : IDisposable
 {
     private readonly SettingsService _service;
-    private readonly string _settingsPath;
+    private readonly string _dataDir;
 
     public SettingsServiceTests()
     {
-        _service = new SettingsService(NullLogger<SettingsService>.Instance);
-        _settingsPath = Path.Combine(_service.AppDataPath, "settings.json");
+        // xUnit creates a new instance per test, so each test gets a fresh, empty folder.
+        _dataDir = Path.Combine(Path.GetTempPath(), "BrowserPickerPro.Tests", Guid.NewGuid().ToString("N"));
+        _service = new SettingsService(NullLogger<SettingsService>.Instance, _dataDir);
     }
 
     [Fact]
-    public async Task LoadAsync_ReturnsValidSettings()
+    public async Task LoadAsync_without_a_file_returns_defaults()
     {
         var settings = await _service.LoadAsync();
         settings.Should().NotBeNull();
@@ -34,7 +43,6 @@ public class SettingsServiceTests : IDisposable
     public async Task SaveAndLoad_RoundTrip()
     {
         var original = await _service.LoadAsync();
-        var originalTheme = original.Theme;
         original.Theme = AppTheme.Dark;
         original.EnableAnimations = false;
 
@@ -43,36 +51,43 @@ public class SettingsServiceTests : IDisposable
 
         loaded.Theme.Should().Be(AppTheme.Dark);
         loaded.EnableAnimations.Should().BeFalse();
-
-        // Restore
-        original.Theme = originalTheme;
-        original.EnableAnimations = true;
-        await _service.SaveAsync(original);
     }
 
     [Fact]
     public async Task SaveBrowsersAsync_PersistsBrowserList()
     {
-        var testBrowsersPath = Path.Combine(_service.AppDataPath, "browsers_test.json");
         var browsers = new List<Browser>
         {
             new() { Name = "TestChrome", ExecutablePath = "C:\\chrome.exe", Version = "124.0" },
-            new() { Name = "TestFirefox", ExecutablePath = "C:\\firefox.exe", Version = "126.0" }
+            new() { Name = "TestFirefox", ExecutablePath = "C:\\firefox.exe", Version = "126.0", IsUserAdded = true }
         };
 
         await _service.SaveBrowsersAsync(browsers);
         var loaded = await _service.LoadBrowsersAsync();
 
-        loaded.Should().HaveCountGreaterThanOrEqualTo(2);
+        loaded.Should().HaveCount(2);
         loaded.Any(b => b.Name == "TestChrome").Should().BeTrue();
+        // The hand-added flag must survive the JSON round trip (it decides who can be removed).
+        loaded.Single(b => b.Name == "TestFirefox").IsUserAdded.Should().BeTrue();
     }
 
     [Fact]
-    public void AppDataPath_IsNotEmpty()
+    public void Uses_the_folder_it_was_given()
     {
-        _service.AppDataPath.Should().NotBeNullOrWhiteSpace();
-        _service.AppDataPath.Should().Contain("BrowserPickerPro");
+        _service.AppDataPath.Should().Be(_dataDir);
+        Directory.Exists(_dataDir).Should().BeTrue();
     }
 
-    public void Dispose() { }
+    [Fact]
+    public void Default_constructor_points_at_the_real_data_folder()
+    {
+        // Only inspects the path — never saves through this instance.
+        var real = new SettingsService(NullLogger<SettingsService>.Instance);
+        real.AppDataPath.Should().EndWith("BrowserPickerPro");
+    }
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_dataDir, recursive: true); } catch { /* best effort temp cleanup */ }
+    }
 }

@@ -4,8 +4,8 @@
   Author: Jose-Jorge HERNANDEZ
   Company: Parlee Conseiller, Inc.
   Date: 2026-06-12
-  Last edit date: 2026-11-26
-  Version: 2.1.0
+  Last edit date: 2026-11-30
+  Version: 2.2.0
 -->
 # CLAUDE.md — Browser Picker Pro
 
@@ -220,10 +220,15 @@ App.xaml
 
 `BrowserDetectionService` checks:
 1. Known relative paths under `%ProgramFiles%`, `%ProgramFiles(x86)%`, `%LOCALAPPDATA%`, `%LOCALAPPDATA%\Programs`
-2. Registry key for version confirmation
-3. `HKLM\SOFTWARE\Clients\StartMenuInternet` + `WOW6432Node` fallback
+2. Vendor registry key (`InstallLocation` is a **folder** — combine with the exe name)
+3. `Clients\StartMenuInternet` in **HKCU and HKLM** (+ `WOW6432Node`), matched by `BrowserTypeInference` — never by name substring (Opera vs Opera GX both ship `opera.exe`). Per-user installs (custom folders/drives) register **only in HKCU**.
+4. Unclaimed registrations are still listed, with an inferred type.
 
-Detected on this machine: Chrome, Edge, Opera (GX path), Zen Browser, Opera Stable (registry).
+Users can also add any `.exe` (Settings → Browsers → Add browser…, `Browser.IsUserAdded`); only hand-added or missing browsers can be removed.
+
+Detected on this machine (2026-11-30): Chrome, Edge, Vivaldi (F:\Software, HKCU), Opera, Opera GX (F:\Software, HKCU), Zen Browser, Internet Explorer.
+
+**Tests must never touch `%APPDATA%\BrowserPickerPro`** — construct `SettingsService(logger, tempDir)`. Before v2.2 `dotnet test` overwrote the real `browsers.json`.
 
 ---
 
@@ -351,7 +356,7 @@ These are exposed in `AppearanceViewModel` and edited in `Views/AppearanceView.x
 
 ## Known working state (as of 2026-11-25, v2.0.0)
 
-- **Build**: 0 warnings, 0 errors. **Tests**: 73 unit + 3 integration passing
+- **Build**: 0 warnings, 0 errors. **Tests**: 73 unit + 3 integration passing (v2.2.0, 2026-11-30: 86 unit + 3 integration)
 - **Resident mode** verified on this machine: pre-warm OK, launcher → picker first frame ~50–80 ms (v1.1: ~1.5 s), picker takes the foreground, Esc parks it and returns focus, second `BrowserPickerPro.exe` forwards and exits, cold start via launcher ~1.4 s
 - **Opening animations** checked visually: CircleReveal, ZoomBlur, SpringRise, PowerOn settle centred with the video background playing
 - **Not yet verified hands-on**: picking a browser from the resident picker (launch + hide), the "Remember for this domain" rule end-to-end, the tray menu items, Fullscreen mode reveal, mixed-DPI multi-monitor placement

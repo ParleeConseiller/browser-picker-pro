@@ -11,7 +11,7 @@
 
 > **Choose the right browser every time.**
 
-**Version 2.1.0**
+**Version 2.2.0**
 
 A modern, beautiful Windows application that intercepts web links and lets you choose which browser to open them in — with rules, profiles, and optional security checks.
 

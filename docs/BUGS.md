@@ -5,13 +5,20 @@
   Author: Jose-Jorge HERNANDEZ
   Company: Parlee Conseiller, Inc.
   Date: 2026-11-25
-  Last edit date: 2026-11-26
-  Version: 1.1.0
+  Last edit date: 2026-11-30
+  Version: 1.2.0
 -->
 # Bugs & gotchas — Browser Picker Pro
 
 Format: `[Internal|External] **Title** — Symptom. Root cause. Fix (or workaround). File.`
 Entries from v1.0.1/v1.1 were back-filled from `CHANGELOG.md` / `CLAUDE.md`.
+
+## 2026-11-30 (v2.2)
+
+- [Internal] **Per-user browsers (Vivaldi, Opera GX on F:) never detected** — Symptom: browsers installed to a custom folder were missing from the picker and Settings, and there was no way to add them by hand. Root cause: detection only probed default install folders and `HKLM\SOFTWARE\Clients\StartMenuInternet`; per-user installs register only under `HKCU\SOFTWARE\Clients\StartMenuInternet`. The Browsers page also had no Add button. Fix: `ReadRegisteredClients` reads HKCU + HKLM (both views) and matches entries by `BrowserTypeInference`; "Add browser…" and Remove added to Settings → Browsers. File: `src/BrowserPickerPro.BrowserDetection/Services/BrowserDetectionService.cs`, `src/BrowserPickerPro.UI/ViewModels/BrowsersViewModel.cs`.
+- [Internal] **Name-substring matching would confuse Opera and Opera GX** — Symptom (latent): the "Opera" definition matched any registration whose name contained "Opera", including "Opera GX Stable"; both ship `opera.exe`. Root cause: `name.Contains(definition.Name)`. Fix: match on the inferred type; keywords are checked as whole words against the registered name and individual folder names (never the whole path — "Cooperative" contains "opera"). File: `src/BrowserPickerPro.BrowserDetection/Services/BrowserTypeInference.cs`.
+- [Internal] **Vendor-registry fallback returned a folder as the exe** — Symptom (latent): `TryRegistryPath` returned `InstallLocation`, a directory, as the executable path. Fix: combine with the exe name and check `File.Exists`. File: `src/BrowserPickerPro.BrowserDetection/Services/BrowserDetectionService.cs`.
+- [Internal] **`dotnet test` overwrote the user's real browser list** — Symptom: after running the tests, Settings showed "TestChrome" / "TestFirefox" (Not Found) and the saved order/enabled flags were gone; `settings.json` was also rewritten (EnableAnimations forced back to true). Root cause: `SettingsServiceTests` used the real `%APPDATA%\BrowserPickerPro` folder. Fix: `SettingsService(logger, appDataPath)` overload, tests use a per-test temp folder. File: `src/BrowserPickerPro.Infrastructure/Services/SettingsService.cs`, `tests/BrowserPickerPro.UnitTests/Infrastructure/SettingsServiceTests.cs`.
 
 ## 2026-11-26 (v2.1)
 

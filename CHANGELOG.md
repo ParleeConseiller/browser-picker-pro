@@ -4,8 +4,8 @@
   Author: Jose-Jorge HERNANDEZ
   Company: Parlee Conseiller, Inc.
   Date: 2026-06-12
-  Last edit date: 2026-11-26
-  Version: 2.1.0
+  Last edit date: 2026-11-30
+  Version: 2.2.0
 -->
 # Changelog
 
@@ -13,6 +13,23 @@ All notable changes to Browser Picker Pro will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+---
+
+## [2.2.0] — 2026-11-30
+
+### Fixed
+- **Vivaldi and Opera GX were never detected when installed per-user to a custom folder** (here `F:\Software\…`). Detection only looked at the default install folders and at `HKLM\…\StartMenuInternet`; per-user installs register only under **HKCU**. Detection now reads the Windows browser registrations from HKCU *and* HKLM (both registry views) and matches them by inferred browser type, so the "Opera" entry no longer risks grabbing "Opera GX Stable" (both ship `opera.exe`).
+- Browsers found only through the registry now get their real type (so Vivaldi's profiles show up) instead of `Unknown`.
+- The vendor-registry fallback returned an install **folder** as if it were the executable; it now combines it with the exe name and checks it exists.
+- **Running the unit tests overwrote the user's real `browsers.json` / `settings.json`** with two fake browsers ("TestChrome", "TestFirefox"). `SettingsService` takes an optional data folder and the tests use a temp folder.
+- The Browsers page used its own older merge, regenerating profile ids; it now uses `BrowserListMerger` like the picker and saves the merged list.
+
+### Added
+- **Settings → Browsers → "Add browser…"**: pick any browser `.exe` (portable builds, unusual folders, browsers we don't know). Name and version come from the exe, type is inferred so profiles work.
+- **Remove** button (trash icon) on hand-added or no-longer-installed browsers. Detected browsers are hidden with their toggle instead, since Refresh would bring them back.
+- `Browser.IsUserAdded` (saved in `browsers.json`).
+- `src/BrowserPickerPro.BrowserDetection/Services/BrowserTypeInference.cs` and its tests.
 
 ---
 

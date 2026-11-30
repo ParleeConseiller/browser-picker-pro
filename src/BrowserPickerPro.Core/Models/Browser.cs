@@ -5,8 +5,8 @@
 // Author: Jose-Jorge HERNANDEZ
 // Company: Parlee Conseiller, Inc.
 // Date: 2026-06-12
-// Last edit date: 2026-11-25
-// Version: 1.1.0
+// Last edit date: 2026-11-30
+// Version: 1.2.0
 using BrowserPickerPro.Core.Enums;
 using BrowserPickerPro.Core.Extensions;
 using System.Text.Json.Serialization;
@@ -29,6 +29,8 @@ public class Browser
     public int UsageCount { get; set; }
     public int OrderIndex { get; set; }
     public string? UserDataDir { get; set; }
+    /// <summary>True when the user added this browser by hand (Browsers → Add browser) rather than detection finding it.</summary>
+    public bool IsUserAdded { get; set; }
 
     [JsonIgnore]
     public bool IsInstalled => File.Exists(ExecutablePath);
