@@ -89,3 +89,6 @@ node_modules/
 *.pdb
 # Local backups folder (git history is this repo's backup)
 /backups/
+
+# Local development notes, kept on this machine only
+/CLAUDE.md
